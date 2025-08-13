@@ -1,4 +1,4 @@
-// components/BreakingHistoryDashboard.tsx - Single Image System
+// components/BreakingHistoryDashboard.tsx - Complete with Image Management
 import React, { useState, useEffect } from 'react';
 import { Calendar } from 'lucide-react';
 
@@ -10,8 +10,10 @@ import { FullEventsView } from './dashboard/FullEventsView';
 import { AllDatesOverview } from './dashboard/AllDatesOverview';
 import { StatusNotifications } from './dashboard/StatusNotifications';
 
-// Import types (updated for single image)
-import { BasicEvent, FullEvent, LocalEvents } from '@/components/types/dashboard';
+import { storageManager, getStorageSize } from '@/lib/StorageManager';
+
+// Import types (UPDATED with EventImage)
+import { BasicEvent, FullEvent, LocalEvents, EventImage } from '@/components/types/dashboard';
 
 const BreakingHistoryDashboard = () => {
   // State variables
@@ -32,21 +34,36 @@ const BreakingHistoryDashboard = () => {
   const [generatingVideosId, setGeneratingVideosId] = useState<string>('');
 
   // Load from localStorage on mount
-  useEffect(() => {
-    const stored = localStorage.getItem('breaking-history-events-v2');
-    if (stored) {
-      try {
-        setLocalEvents(JSON.parse(stored));
-      } catch (e) {
-        console.error('Error loading from localStorage:', e);
-      }
+ // Load from storage on mount
+useEffect(() => {
+  const loadData = async () => {
+    try {
+      const stored = await storageManager.loadEvents();
+      setLocalEvents(stored);
+    } catch (e) {
+      console.error('Error loading from storage:', e);
     }
-  }, []);
+  };
+  loadData();
+}, []);
 
-  // Save to localStorage whenever localEvents changes
-  useEffect(() => {
-    localStorage.setItem('breaking-history-events-v2', JSON.stringify(localEvents));
-  }, [localEvents]);
+// Save to storage whenever localEvents changes (with error handling)
+useEffect(() => {
+  const saveData = async () => {
+    try {
+      await storageManager.saveEvents(localEvents);
+      console.log(`💾 Data saved. Size: ${getStorageSize(localEvents)}`);
+    } catch (error) {
+      console.error('❌ Storage error:', error);
+      setError('Storage quota exceeded. Please delete some events or images.');
+    }
+  };
+  
+  // Only save if we have data (avoid saving empty object on initial load)
+  if (Object.keys(localEvents).length > 0) {
+    saveData();
+  }
+}, [localEvents]);
 
   // Parse date when selectedDate changes
   useEffect(() => {
@@ -92,6 +109,232 @@ const BreakingHistoryDashboard = () => {
     }
   };
 
+  // IMAGE MANAGEMENT FUNCTIONS
+
+  // Convert file to base64 for localStorage storage
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = error => reject(error);
+    });
+  };
+
+  // Generate unique ID for images
+  const generateImageId = () => {
+    return `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  };
+
+  // Upload image function
+  const uploadImage = async (eventId: string, file: File) => {
+    try {
+      console.log(`🖼️ Uploading image for event ${eventId}:`, file.name);
+      
+      // Convert file to base64 for storage
+      const base64Url = await fileToBase64(file);
+      
+      const newImage: EventImage = {
+        id: generateImageId(),
+        url: base64Url,
+        isMain: false, // New uploads are not main by default
+        uploadedAt: new Date().toISOString(),
+        fileName: file.name
+      };
+
+      const dateKey = `${selectedMonth}-${selectedDay}`;
+      
+      setLocalEvents(prev => ({
+        ...prev,
+        [dateKey]: {
+          ...prev[dateKey],
+          full: prev[dateKey]?.full?.map((event: FullEvent) => {
+            if (event.id === eventId) {
+              const existingImages = event.images || [];
+              
+              // If no main image exists, make this the main image
+              if (!existingImages.some(img => img.isMain)) {
+                newImage.isMain = true;
+              }
+              
+              return {
+                ...event,
+                images: [...existingImages, newImage]
+              };
+            }
+            return event;
+          }) || []
+        }
+      }));
+
+      console.log(`✅ Image uploaded successfully: ${file.name}`);
+      
+    } catch (error) {
+      console.error('❌ Error uploading image:', error);
+      setError('Failed to upload image');
+    }
+  };
+
+  // Delete image function
+  const deleteEventImage = (eventId: string, imageId: string) => {
+    if (!confirm('Are you sure you want to delete this image?')) {
+      return;
+    }
+
+    const dateKey = `${selectedMonth}-${selectedDay}`;
+    
+    setLocalEvents(prev => ({
+      ...prev,
+      [dateKey]: {
+        ...prev[dateKey],
+        full: prev[dateKey]?.full?.map((event: FullEvent) => {
+          if (event.id === eventId) {
+            const updatedImages = (event.images || []).filter(img => img.id !== imageId);
+            
+            // If we deleted the main image, make the first remaining image the main
+            if (updatedImages.length > 0 && !updatedImages.some(img => img.isMain)) {
+              updatedImages[0].isMain = true;
+            }
+            
+            return {
+              ...event,
+              images: updatedImages
+            };
+          }
+          return event;
+        }) || []
+      }
+    }));
+
+    console.log(`🗑️ Image deleted: ${imageId}`);
+  };
+
+  // Set main image function
+  const setMainImage = (eventId: string, imageId: string) => {
+    const dateKey = `${selectedMonth}-${selectedDay}`;
+    
+    setLocalEvents(prev => ({
+      ...prev,
+      [dateKey]: {
+        ...prev[dateKey],
+        full: prev[dateKey]?.full?.map((event: FullEvent) => {
+          if (event.id === eventId) {
+            const updatedImages = (event.images || []).map(img => ({
+              ...img,
+              isMain: img.id === imageId
+            }));
+            
+            return {
+              ...event,
+              images: updatedImages
+            };
+          }
+          return event;
+        }) || []
+      }
+    }));
+
+    console.log(`⭐ Main image set: ${imageId} for event ${eventId}`);
+  };
+
+  // Regenerate specific image function
+  const regenerateEventImage = async (eventId: string, imageId: string) => {
+    // Find the event and image
+    const dateKey = `${selectedMonth}-${selectedDay}`;
+    const currentEvent = localEvents[dateKey]?.full?.find(e => e.id === eventId);
+    const currentImage = currentEvent?.images?.find(img => img.id === imageId);
+    
+    if (!currentEvent || !currentImage) {
+      setError('Event or image not found');
+      return;
+    }
+
+    setRegeneratingImageId(imageId);
+    
+    try {
+      const response = await fetch('/api/regenerate-image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ 
+          event: currentEvent,
+          imageId: imageId // Pass the specific image ID
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to regenerate image');
+      }
+
+      // Update the specific image with the new URL
+      setLocalEvents(prev => ({
+        ...prev,
+        [dateKey]: {
+          ...prev[dateKey],
+          full: prev[dateKey]?.full?.map((event: FullEvent) => {
+            if (event.id === eventId) {
+              const updatedImages = (event.images || []).map(img => 
+                img.id === imageId 
+                  ? { ...img, url: data.imageUrl, uploadedAt: new Date().toISOString() }
+                  : img
+              );
+              
+              return {
+                ...event,
+                images: updatedImages
+              };
+            }
+            return event;
+          }) || []
+        }
+      }));
+
+      console.log(`✅ Image regenerated: ${imageId}`);
+
+    } catch (err) {
+      console.error('Error regenerating image:', err);
+      setError(err instanceof Error ? err.message : 'Failed to regenerate image');
+    } finally {
+      setRegeneratingImageId('');
+    }
+  };
+
+  // Migration function to convert legacy imageUrl to new images array
+  const migrateEventImages = (event: FullEvent): FullEvent => {
+    // If event already has images array, return as-is
+    if (event.images && event.images.length > 0) {
+      return event;
+    }
+
+    // If event has legacy imageUrl, convert it
+    if (event.imageUrl) {
+      const legacyImage: EventImage = {
+        id: 'legacy-main',
+        url: event.imageUrl,
+        isMain: true,
+        prompt: event.imagePrompt,
+        uploadedAt: event.generatedAt || new Date().toISOString(),
+        fileName: 'Generated Image'
+      };
+
+      return {
+        ...event,
+        images: [legacyImage]
+      };
+    }
+
+    // Return event with empty images array
+    return {
+      ...event,
+      images: []
+    };
+  };
+
+  // OTHER EXISTING FUNCTIONS (keeping existing ones)
+
   const generateVideos = async (event: FullEvent) => {
     setGeneratingVideosId(event.id);
     
@@ -121,6 +364,23 @@ const BreakingHistoryDashboard = () => {
     } finally {
       setGeneratingVideosId('');
     }
+  };
+
+  // Update event content
+  const updateEvent = (eventId: string, updates: Partial<FullEvent>) => {
+    const dateKey = `${selectedMonth}-${selectedDay}`;
+    
+    setLocalEvents(prev => ({
+      ...prev,
+      [dateKey]: {
+        ...prev[dateKey],
+        full: prev[dateKey]?.full?.map((event: FullEvent) => 
+          event.id === eventId 
+            ? { ...event, ...updates }
+            : event
+        ) || []
+      }
+    }));
   };
 
   // API functions - Updated for single image
@@ -161,6 +421,8 @@ const BreakingHistoryDashboard = () => {
       setRegeneratingImageId('');
     }
   };
+
+  // ... (include all your other existing functions: fetchBasicEvents, generateFullEvent, toggleEventCompletion, deleteGeneratedEvent, renderVideoWithRemotion, deleteAllEvents, exportLocalData)
 
   const fetchBasicEvents = async () => {
     if (!selectedMonth || !selectedDay) {
@@ -373,9 +635,15 @@ const BreakingHistoryDashboard = () => {
     if (!confirm('Are you sure you want to delete ALL local data? This cannot be undone.')) {
       return;
     }
-
-    setLocalEvents({});
-    alert('All local data has been cleared');
+  
+    try {
+      await storageManager.clearEvents();
+      setLocalEvents({});
+      alert('All local data has been cleared');
+    } catch (error) {
+      console.error('Error clearing storage:', error);
+      setError('Failed to clear storage');
+    }
   };
 
   const exportLocalData = () => {
@@ -446,27 +714,35 @@ const BreakingHistoryDashboard = () => {
             )}
 
             {currentView === 'full' && (
-         <FullEventsView
-         events={currentDateData.full}
-         showCompletedOnly={showCompletedOnly}
-         setShowCompletedOnly={setShowCompletedOnly}
-         selectedMonth={selectedMonth}
-         selectedDay={selectedDay}
-         completedCount={completedCount}
-         totalFullCount={totalFullCount}
-         regeneratingImageId={regeneratingImageId}
-         renderingVideo={renderingVideo}
-         renderedVideos={renderedVideos}
-         generatingVideosId={generatingVideosId} // Add this
-         onToggleEventCompletion={toggleEventCompletion}
-         onRegenerateImage={regenerateImage}
-         onRenderVideo={renderVideoWithRemotion}
-         onDeleteGeneratedEvent={deleteGeneratedEvent}
-         onCopyToClipboard={copyToClipboard}
-         onDownloadImage={downloadImage}
-         onGenerateVideos={generateVideos} // Add this
-         formatDateForDisplay={formatDateForDisplay}
-       />
+              <FullEventsView
+                events={currentDateData.full.map(migrateEventImages)} // Migrate legacy events
+                showCompletedOnly={showCompletedOnly}
+                setShowCompletedOnly={setShowCompletedOnly}
+                selectedMonth={selectedMonth}
+                selectedDay={selectedDay}
+                completedCount={completedCount}
+                totalFullCount={totalFullCount}
+                regeneratingImageId={regeneratingImageId}
+                renderingVideo={renderingVideo}
+                renderedVideos={renderedVideos}
+                generatingVideosId={generatingVideosId}
+                onToggleEventCompletion={toggleEventCompletion}
+                onRegenerateImage={regenerateImage}
+                onRenderVideo={renderVideoWithRemotion}
+                onDeleteGeneratedEvent={deleteGeneratedEvent}
+                onCopyToClipboard={copyToClipboard}
+                onDownloadImage={downloadImage}
+                onGenerateVideos={generateVideos}
+                onUpdateEvent={updateEvent}
+                
+                // NEW IMAGE MANAGEMENT PROPS:
+                onUploadImage={uploadImage}
+                onDeleteEventImage={deleteEventImage}
+                onSetMainImage={setMainImage}
+                onRegenerateEventImage={regenerateEventImage}
+                
+                formatDateForDisplay={formatDateForDisplay}
+              />
             )}
           </div>
         )}

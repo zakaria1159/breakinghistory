@@ -1,4 +1,4 @@
-// components/dashboard/FullEventsView.tsx - Single Image System
+// components/dashboard/FullEventsView.tsx - COMPLETELY FIXED
 import React from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { FullEventCard } from './FullEventCard';
@@ -15,14 +15,22 @@ interface FullEventsViewProps {
     regeneratingImageId: string;
     renderingVideo: string;
     renderedVideos: { [key: string]: string };
-    generatingVideosId: string; // Add this line
+    generatingVideosId: string;
     onToggleEventCompletion: (eventId: string) => void;
     onRegenerateImage: (event: FullEvent) => void;
     onRenderVideo: (event: FullEvent) => void;
     onDeleteGeneratedEvent: (eventId: string) => void;
     onCopyToClipboard: (text: string, label: string) => void;
     onDownloadImage: (imageUrl: string, eventTitle: string) => void;
-    onGenerateVideos: (event: FullEvent) => void; // Add this line
+    onGenerateVideos: (event: FullEvent) => void;
+    onUpdateEvent: (eventId: string, updates: Partial<FullEvent>) => void;
+    
+    // ADD THE MISSING IMAGE MANAGEMENT PROPS TO THE INTERFACE
+    onUploadImage: (eventId: string, file: File) => Promise<void>;
+    onDeleteEventImage: (eventId: string, imageId: string) => void;
+    onSetMainImage: (eventId: string, imageId: string) => void;
+    onRegenerateEventImage: (eventId: string, imageId: string) => Promise<void>;
+    
     formatDateForDisplay: (month: string, day: string) => string;
 }
 
@@ -37,14 +45,22 @@ export const FullEventsView: React.FC<FullEventsViewProps> = ({
     regeneratingImageId,
     renderingVideo,
     renderedVideos,
-    generatingVideosId, // Add this
+    generatingVideosId,
     onToggleEventCompletion,
     onRegenerateImage,
     onRenderVideo,
     onDeleteGeneratedEvent,
     onCopyToClipboard,
     onDownloadImage,
-    onGenerateVideos, // Add this
+    onGenerateVideos,
+    onUpdateEvent,
+    
+    // ADD THE MISSING PROPS TO DESTRUCTURING
+    onUploadImage,
+    onDeleteEventImage,
+    onSetMainImage,
+    onRegenerateEventImage,
+    
     formatDateForDisplay
 }) => {
     const filteredEvents = showCompletedOnly
@@ -75,14 +91,21 @@ export const FullEventsView: React.FC<FullEventsViewProps> = ({
                         regeneratingImageId={regeneratingImageId}
                         renderingVideo={renderingVideo}
                         renderedVideos={renderedVideos}
-                        generatingVideosId={generatingVideosId} // Add this
+                        generatingVideosId={generatingVideosId}
                         onToggleEventCompletion={onToggleEventCompletion}
                         onRegenerateImage={onRegenerateImage}
                         onRenderVideo={onRenderVideo}
                         onDeleteGeneratedEvent={onDeleteGeneratedEvent}
                         onCopyToClipboard={onCopyToClipboard}
                         onDownloadImage={onDownloadImage}
-                        onGenerateVideos={onGenerateVideos} // Add this
+                        onGenerateVideos={onGenerateVideos}
+                        onUpdateEvent={onUpdateEvent}
+                        
+                        // PASS THE IMAGE MANAGEMENT PROPS CORRECTLY
+                        onUploadImage={onUploadImage}
+                        onDeleteEventImage={onDeleteEventImage}
+                        onSetMainImage={onSetMainImage}
+                        onRegenerateEventImage={onRegenerateEventImage}
                     />
                 ))}
             </div>

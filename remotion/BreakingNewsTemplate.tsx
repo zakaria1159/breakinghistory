@@ -1,4 +1,4 @@
-// remotion/BreakingNewsTemplate.tsx - Video Integration System - USING LOOPABLE OFFTHREAD VIDEO
+// remotion/BreakingNewsTemplate.tsx - COMPLETE REBUILT FILE
 import React from 'react';
 import {
   OffthreadVideo,
@@ -21,8 +21,16 @@ export interface BreakingNewsProps {
   urgentTitle: string;
   urgentDescription: string;
   slides: string[];
-  imageUrl?: string; // Fallback image
+  imageUrl?: string; // Legacy fallback image
   videoUrls?: string[]; // Generated videos from Replicate
+  images?: Array<{    // NEW: Multiple images support
+    id: string;
+    url: string;
+    isMain: boolean;
+    prompt?: string;
+    uploadedAt: string;
+    fileName?: string;
+  }>;
   year: number;
   category: string;
   month?: string;
@@ -35,6 +43,7 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
   slides,
   imageUrl,
   videoUrls = [], // Default to empty array
+  images = [],    // NEW: Multiple images array
   year,
   category,
   month = 'March',
@@ -60,19 +69,132 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
     urgentTitle,
     urgentDescription,
     slides: slides?.length,
-    imageUrl: imageUrl ? 'Has image' : 'No image',
+    imageUrl: imageUrl ? 'Has legacy image' : 'No legacy image',
     videoUrls: videoUrls?.length || 0,
+    images: images?.length || 0,
     year,
     category,
     month,
     day
   });
-  
+
+  console.log('🎬 TEMPLATE DEBUG - Images array detailed:', images);
   console.log('🎬 TEMPLATE DEBUG - VideoUrls array:', videoUrls);
-  console.log('🎬 TEMPLATE DEBUG - Current frame:', frame);
+
+  // NEW: Get available media sources
+  const getAvailableImages = () => {
+    // Priority 1: Use images array if available
+    if (images && images.length > 0) {
+      console.log('🎬 Using images array:', images.map(img => ({ 
+        id: img.id, 
+        isMain: img.isMain, 
+        fileName: img.fileName 
+      })));
+      return images;
+    }
+    
+    // Priority 2: Convert legacy imageUrl to images array format
+    if (imageUrl) {
+      console.log('🎬 Converting legacy imageUrl to images array');
+      return [{
+        id: 'legacy-main',
+        url: imageUrl,
+        isMain: true,
+        uploadedAt: new Date().toISOString(),
+        fileName: 'Generated Image'
+      }];
+    }
+    
+    console.log('🎬 No images available');
+    return [];
+  };
+
+  const availableImages = getAvailableImages();
+  const mainImage = availableImages.find(img => img.isMain) || availableImages[0];
+  
+  // IMPORTANT: For cycling, we want ALL images, not just additional ones
+  const allImages = availableImages; // Use all images for cycling, not just non-main ones
+
+  console.log('🎬 TEMPLATE DEBUG - Available media:', {
+    totalImages: allImages.length,
+    hasMainImage: !!mainImage,
+    hasVideos: videoUrls.length > 0,
+    currentFrame: frame,
+    allImagesDetailed: allImages.map(img => ({ 
+      id: img.id, 
+      isMain: img.isMain, 
+      fileName: img.fileName,
+      urlPreview: img.url.substring(0, 50) + '...'
+    }))
+  });
+
+  // NEW: Get current media for background based on timing and availability
+  const getCurrentBackgroundMedia = () => {
+    const currentSecond = Math.floor(frame / fps);
+    
+    // Phase 1: Intro and Title (0-7s) - Always use main image
+    if (frame < titleEnd) {
+      console.log(`🎬 Frame ${frame} (${currentSecond}s): INTRO/TITLE phase - using main image`);
+      return mainImage ? { type: 'image', url: mainImage.url } : null;
+    }
+    
+    // Phase 2: Content Phase (7-28s)
+    const contentPhaseStart = titleEnd;  // 7s
+    const contentPhaseEnd = slide3End;   // 28s
+    
+    if (frame >= contentPhaseStart && frame < contentPhaseEnd) {
+      // If videos are available, use them first
+      if (videoUrls.length > 0) {
+        if (frame < video1End && videoUrls[0]) {
+          console.log(`🎬 Frame ${frame} (${currentSecond}s): VIDEO 1 phase`);
+          return { type: 'video', url: videoUrls[0] };
+        }
+        if (frame >= video1End && frame < video2End && videoUrls[1]) {
+          console.log(`🎬 Frame ${frame} (${currentSecond}s): VIDEO 2 phase`);
+          return { type: 'video', url: videoUrls[1] };
+        }
+      }
+      
+      // No videos OR videos ended - use multiple images cycling
+      if (allImages.length > 0) {
+        const contentProgress = (frame - contentPhaseStart) / (contentPhaseEnd - contentPhaseStart);
+        
+        console.log(`🎬 Frame ${frame} (${currentSecond}s): CONTENT phase - progress: ${(contentProgress * 100).toFixed(1)}%`);
+        console.log(`🎬 Available images for cycling: ${allImages.length}, Videos: ${videoUrls.length}`);
+        
+        // Cycle through images during the content phase
+        if (allImages.length === 1) {
+          // Only one image - use it
+          console.log(`🎬 Using single image: ${allImages[0].fileName}`);
+          return { type: 'image', url: allImages[0].url };
+        } else if (allImages.length === 2) {
+          // Two images - switch at 50%
+          const imageIndex = contentProgress < 0.5 ? 0 : 1;
+          console.log(`🎬 Using image ${imageIndex + 1}/2: ${allImages[imageIndex].fileName}`);
+          return { type: 'image', url: allImages[imageIndex].url };
+        } else {
+          // Three or more images - map to the 3 slides
+          let slideIndex = 0;
+          if (contentProgress > 0.66) slideIndex = 2;        // Slide 3: 66-100%
+          else if (contentProgress > 0.33) slideIndex = 1;   // Slide 2: 33-66%
+          else slideIndex = 0;                               // Slide 1: 0-33%
+          
+          const imageIndex = slideIndex % allImages.length;
+          console.log(`🎬 Using image ${imageIndex + 1}/${allImages.length} (slide ${slideIndex + 1}): ${allImages[imageIndex].fileName}`);
+          return { type: 'image', url: allImages[imageIndex].url };
+        }
+      }
+    }
+    
+    // Phase 3: Outro (28-30s) - Use main image
+    console.log(`🎬 Frame ${frame} (${currentSecond}s): OUTRO phase - using main image`);
+    return mainImage ? { type: 'image', url: mainImage.url } : null;
+  };
+
+  const currentMedia = getCurrentBackgroundMedia();
 
   const getMediaTransform = () => {
-    const progress = frame / (30 * fps); // Updated to 30 seconds
+    const progress = frame / (30 * fps);
     return { 
       scale: interpolate(progress, [0, 1], [1, 1.2], { extrapolateRight: 'clamp' }), 
       translateX: interpolate(progress, [0, 0.5, 1], [0, -20, 10], { extrapolateRight: 'clamp' }), 
@@ -110,78 +232,46 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
         volume={0.3}
       />
 
-      {/* BACKGROUND MEDIA - SIMPLE ALWAYS-PRESENT VIDEOS */}
+      {/* BACKGROUND MEDIA - SMART MEDIA SYSTEM */}
       <AbsoluteFill>
-        {/* Image for intro and title (0-7s) */}
-        {frame < titleEnd && imageUrl && (
-          <Img
-            src={imageUrl}
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              transform: `scale(${mediaStyle.scale}) translateX(${mediaStyle.translateX}px) translateY(${mediaStyle.translateY}px)`,
-              filter: mediaStyle.filter,
-            }}
-          />
+        {currentMedia && (
+          <>
+            {currentMedia.type === 'image' ? (
+              <Img
+                src={currentMedia.url}
+                style={{
+                  position: 'absolute',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  transform: `scale(${mediaStyle.scale}) translateX(${mediaStyle.translateX}px) translateY(${mediaStyle.translateY}px)`,
+                  filter: mediaStyle.filter,
+                }}
+              />
+            ) : (
+              <LoopableOffthreadVideo
+                src={staticFile(currentMedia.url.replace(/^\//, ''))}
+                style={{
+                  position: 'absolute',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                }}
+                muted
+                loop
+              />
+            )}
+          </>
         )}
         
-        {/* LOOPABLE OFFTHREAD VIDEO APPROACH */}
-        
-        {/* Video 1: 7-17s */}
-        {frame >= titleEnd && frame < video1End && videoUrls[0] && (
-          <LoopableOffthreadVideo
-            src={staticFile(videoUrls[0].replace(/^\//, ''))}
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-            }}
-            muted
-            loop
-          />
-        )}
-
-        {/* Video 2: 17-27s */}
-        {frame >= video1End && frame < video2End && videoUrls[1] && (
-          <LoopableOffthreadVideo
-            src={staticFile(videoUrls[1].replace(/^\//, ''))}
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-            }}
-            muted
-            loop
-          />
-        )}
-        
-        {/* Fallback to BLACK SCREEN after videos end, or image if no videos */}
-        {frame >= video2End && videoUrls.length > 0 && (
+        {/* Fallback black screen if no media available */}
+        {!currentMedia && (
           <div
             style={{
               position: 'absolute',
               width: '100%',
               height: '100%',
               backgroundColor: '#000000',
-            }}
-          />
-        )}
-        
-        {/* Show image only if no videos available */}
-        {videoUrls.length === 0 && imageUrl && (
-          <Img
-            src={imageUrl}
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              transform: `scale(${mediaStyle.scale}) translateX(${mediaStyle.translateX}px) translateY(${mediaStyle.translateY}px)`,
-              filter: mediaStyle.filter,
             }}
           />
         )}
@@ -362,23 +452,22 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
         <div
           style={{
             position: 'absolute',
-            bottom: 160, // Lower position - just above the scrolling ticker
+            bottom: 160,
             right: 30,
-            // Animate FASTER to center during outro with growing size
             transform: frame >= slide3End 
               ? `translateX(${interpolate(
                   frame, 
-                  [slide3End, slide3End + 30], // Much faster - only 1 second to reach center
-                  [50, -450], // Move further to truly center
+                  [slide3End, slide3End + 30],
+                  [50, -450],
                   { extrapolateRight: 'clamp' }
                 )}px) scale(${interpolate(
                   frame,
-                  [slide3End, slide3End + 30], // Same fast timing for scaling
-                  [1, 3], // Grow from normal size to 2x (bigger growth)
+                  [slide3End, slide3End + 30],
+                  [1, 3],
                   { extrapolateRight: 'clamp' }
                 )})`
               : 'translateX(0px) scale(1)',
-            zIndex: 100, // Ensure it's on top of any overlays
+            zIndex: 100,
           }}
         >
           <Img
@@ -387,7 +476,7 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
               width: '150px',
               height: '150px',
               objectFit: 'contain',
-              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.8))', // Stronger shadow
+              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.8))',
             }}
             onError={() => console.log('Logo failed to load')}
           />
@@ -507,7 +596,7 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
         </AbsoluteFill>
       )}
 
-      {/* SLIDES - Updated timing for 30 seconds */}
+      {/* SLIDES */}
       {frame >= titleEnd && frame < slide1End && (
         <MassiveTextSlide
           slideText={slides[0]}
@@ -644,7 +733,7 @@ export const BreakingNewsTemplate: React.FC<BreakingNewsProps> = ({
   );
 };
 
-// Text slide component (unchanged)
+// Text slide component
 const MassiveTextSlide: React.FC<{
   slideText: string;
   frame: number;

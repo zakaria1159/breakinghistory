@@ -55,10 +55,20 @@ export async function POST(req: NextRequest) {
       slides: event.slides,
       imageUrl: event.imageUrl ?? '',
       videoUrls: localVideoUrls, // 👈 rehosted local paths
+      videos: localVideoUrls.map((url, index) => ({  // NEW: Convert to videos format with local URLs
+        id: `converted-${index}`,
+        url: url, // This is now a LOCAL FILE PATH, not data URL
+        isMain: index === 0,
+        uploadedAt: new Date().toISOString(),
+        fileName: `Converted Video ${index + 1}`,
+        fileSize: 0,
+        duration: 0
+      })),      // NEW: Pass videos metadata
       year: event.year,
       category: event.category,
       month,
       day,
+      images:event.images
     };
 
     console.log('🔍 FINAL inputProps sent to Remotion:', {

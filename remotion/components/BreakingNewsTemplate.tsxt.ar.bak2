@@ -1,0 +1,870 @@
+// remotion/BreakingNewsTemplateArabic.tsx - ARABIC RTL VERSION
+import React from 'react';
+import {
+  OffthreadVideo,
+  AbsoluteFill,
+  interpolate,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+  Img,
+  Audio,
+  staticFile,
+  Video,
+} from 'remotion';
+// Import our custom LoopableOffthreadVideo component
+import { LoopableOffthreadVideo } from './components/LoopableOffthreadVideo';
+
+console.log('🎬 ARABIC TEMPLATE FILE LOADED');
+
+export interface BreakingNewsArabicProps {
+  urgentTitle: string; // Arabic title
+  urgentDescription: string; // Arabic description
+  slides: string[]; // Arabic slide texts
+  imageUrl?: string; // Legacy fallback image
+  videoUrls?: string[]; // Legacy generated videos from Replicate
+  images?: Array<{    // NEW: Multiple images support
+    id: string;
+    url: string;
+    isMain: boolean;
+    prompt?: string;
+    uploadedAt: string;
+    fileName?: string;
+  }>;
+  videos?: Array<{    // NEW: Multiple videos support (manually uploaded + generated)
+    id: string;
+    url: string;
+    isMain: boolean;
+    prompt?: string;
+    uploadedAt: string;
+    fileName: string;
+    fileSize: number;
+    duration?: number;
+  }>;
+  year: number;
+  category: string; // Arabic category
+  month?: string; // Arabic month
+  day?: string; // Arabic day
+}
+
+export const BreakingNewsTemplateArabic: React.FC<BreakingNewsArabicProps> = ({
+  urgentTitle,
+  urgentDescription,
+  slides,
+  imageUrl,
+  videoUrls = [], // Legacy generated videos
+  images = [],    // Multiple images array
+  videos = [],    // NEW: Multiple videos array (uploaded + generated)
+  year,
+  category,
+  month = 'مارس', // Default Arabic month
+  day = '١٥', // Arabic numerals
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  // Clean timing structure - 30 SECONDS TOTAL
+  const introEnd = 2 * fps;      // 0-2s: Intro (2s)
+  const titleEnd = 7 * fps;      // 2-7s: Title + Image (5s)
+  const slide1End = 14 * fps;    // 7-14s: Slide 1 (7s) 
+  const slide2End = 21 * fps;    // 14-21s: Slide 2 (7s)
+  const slide3End = 28 * fps;    // 21-28s: Slide 3 (7s)
+  const outroEnd = 30 * fps;     // 28-30s: Outro (2s)
+  
+  // Video timing
+  const video1End = 17 * fps;    // Video 1: 7-17s (Slide 1 full + 3s of Slide 2)
+  const video2Start = 17 * fps;  // Video 2: 17-27s (4s of Slide 2 + Slide 3 full)
+  const video2End = 27 * fps;    // Video 2 ends at 27s
+
+  console.log('🎬 ARABIC TEMPLATE DEBUG - Props received:', {
+    urgentTitle,
+    urgentDescription,
+    slides: slides?.length,
+    imageUrl: imageUrl ? 'Has legacy image' : 'No legacy image',
+    videoUrls: videoUrls?.length || 0,
+    images: images?.length || 0,
+    videos: videos?.length || 0,
+    year,
+    category,
+    month,
+    day
+  });
+
+  // Get available media sources (same as original)
+  const getAvailableImages = () => {
+    if (images && images.length > 0) {
+      console.log('🎬 Using images array:', images.map(img => ({ 
+        id: img.id, 
+        isMain: img.isMain, 
+        fileName: img.fileName 
+      })));
+      return images;
+    }
+    
+    if (imageUrl) {
+      console.log('🎬 Converting legacy imageUrl to images array');
+      return [{
+        id: 'legacy-main',
+        url: imageUrl,
+        isMain: true,
+        uploadedAt: new Date().toISOString(),
+        fileName: 'Generated Image'
+      }];
+    }
+    
+    console.log('🎬 No images available');
+    return [];
+  };
+
+  const getAvailableVideos = () => {
+    console.log('🎬 Getting available videos...');
+    
+    if (videos && videos.length > 0) {
+      console.log('🎬 Using videos array:', videos.map(v => ({ 
+        fileName: v.fileName, 
+        isMain: v.isMain,
+        source: v.url.startsWith('data:') ? 'DATA_URL' : v.url.startsWith('/') ? 'LOCAL_FILE' : 'OTHER'
+      })));
+      const videoUrls = videos.map(video => video.url);
+      console.log('🎬 Extracted video URLs:', videoUrls);
+      return videoUrls;
+    }
+    
+    if (videoUrls && videoUrls.length > 0) {
+      console.log('🎬 Using legacy videoUrls:', videoUrls.length, 'videos');
+      return videoUrls;
+    }
+    
+    console.log('🎬 ❌ No videos available at all');
+    return [];
+  };
+
+  const availableVideos = getAvailableVideos();
+  const availableImages = getAvailableImages();
+  const mainImage = availableImages.find(img => img.isMain) || availableImages[0];
+  const allImages = availableImages;
+
+  // Get current media for background (same logic as original)
+  const getCurrentBackgroundMedia = () => {
+    const currentSecond = Math.floor(frame / fps);
+    
+    if (frame < titleEnd) {
+      return mainImage ? { type: 'image', url: mainImage.url, phase: 'intro' } : null;
+    }
+    
+    const contentPhaseStart = titleEnd;
+    const contentPhaseEnd = slide3End;
+    
+    if (frame >= contentPhaseStart && frame < contentPhaseEnd) {
+      if (availableVideos.length > 0) {
+        if (frame < video1End && availableVideos[0]) {
+          return { type: 'video', url: availableVideos[0], phase: 'video1', videoIndex: 0 };
+        }
+        if (frame >= video1End && frame < video2End && availableVideos[1]) {
+          return { type: 'video', url: availableVideos[1], phase: 'video2', videoIndex: 1 };
+        }
+        if (frame >= video1End && frame < video2End && availableVideos.length === 1) {
+          return { type: 'video', url: availableVideos[0], phase: 'video1-loop', videoIndex: 0 };
+        }
+      }
+      
+      if (allImages.length > 0) {
+        const contentProgress = (frame - contentPhaseStart) / (contentPhaseEnd - contentPhaseStart);
+        
+        if (allImages.length === 1) {
+          return { type: 'image', url: allImages[0].url, phase: 'content-single' };
+        } else if (allImages.length === 2) {
+          const imageIndex = contentProgress < 0.5 ? 0 : 1;
+          return { type: 'image', url: allImages[imageIndex].url, phase: `content-${imageIndex}` };
+        } else {
+          let slideIndex = 0;
+          if (contentProgress > 0.66) slideIndex = 2;
+          else if (contentProgress > 0.33) slideIndex = 1;
+          else slideIndex = 0;
+          
+          const imageIndex = slideIndex % allImages.length;
+          return { type: 'image', url: allImages[imageIndex].url, phase: `slide-${slideIndex}` };
+        }
+      }
+    }
+    
+    return mainImage ? { type: 'image', url: mainImage.url, phase: 'outro' } : null;
+  };
+
+  const currentMedia = getCurrentBackgroundMedia();
+
+  // Video component renderer (same as original)
+  const renderVideoComponent = (videoUrl: string, phase: string) => {
+    console.log(`🎬 Rendering video for ${phase}: ${videoUrl.startsWith('data:') ? 'DATA URL (SHOULD NOT HAPPEN!)' : 'LOCAL FILE'}`);
+    
+    if (videoUrl.startsWith('data:')) {
+      console.error('❌ DATA URL reached template! API conversion failed:', videoUrl.substring(0, 50));
+      return (
+        <div style={{
+          position: 'absolute',
+          width: '100%', 
+          height: '100%',
+          backgroundColor: '#000000',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'white',
+          fontSize: '24px'
+        }}>
+          خطأ في تحويل الفيديو
+        </div>
+      );
+    }
+    
+    return (
+      <LoopableOffthreadVideo
+        key={`video-${phase}`}
+        src={staticFile(videoUrl.replace(/^\//, ''))}
+        style={{
+          position: 'absolute',
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+        }}
+        muted
+        loop
+      />
+    );
+  };
+
+  const getMediaTransform = () => {
+    const progress = frame / (30 * fps);
+    return { 
+      scale: interpolate(progress, [0, 1], [1, 1.2], { extrapolateRight: 'clamp' }), 
+      translateX: interpolate(progress, [0, 0.5, 1], [0, -20, 10], { extrapolateRight: 'clamp' }), 
+      translateY: interpolate(progress, [0, 0.5, 1], [0, -10, 5], { extrapolateRight: 'clamp' }),
+      filter: `brightness(${interpolate(progress, [0, 1], [1, 0.9], { extrapolateRight: 'clamp' })}) contrast(${interpolate(progress, [0, 1], [1, 1.1], { extrapolateRight: 'clamp' })})` 
+    };
+  };
+
+  const mediaStyle = getMediaTransform();
+
+  // RTL Scrolling ticker (reversed direction)
+  const tickerSpeed = 2;
+  const tickerOffset = interpolate(frame, [0, 1], [0, tickerSpeed], { // Reversed for RTL
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'extend',
+  });
+
+  // Arabic news ticker items
+  const newsItems = [
+    `عاجل: ${urgentDescription}`,
+    `خبر عاجل: ${urgentDescription}`,
+    `تطور: ${urgentDescription}`,
+    `تنبيه: ${urgentDescription}`,
+    `حصري: ${urgentDescription}`,
+    `عاجل: ${urgentDescription}`
+  ];
+
+  return (
+    <AbsoluteFill>
+      {/* ARABIC FONTS - CAIRO & AMIRI */}
+      <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Amiri:wght@400;700&display=swap" rel="stylesheet" />
+      
+      {/* BACKGROUND MUSIC */}
+      <Audio
+        src={staticFile('music/background-music.mp3')}
+        volume={0.3}
+      />
+
+      {/* BACKGROUND MEDIA - Same video system */}
+      <AbsoluteFill>
+        {availableVideos.length > 0 && (
+          <>
+            {frame >= titleEnd && frame < video1End && availableVideos[0] && (
+              <div key="video-1-container" style={{ position: 'absolute', width: '100%', height: '100%' }}>
+                {renderVideoComponent(availableVideos[0], 'video1')}
+              </div>
+            )}
+
+            {frame >= video1End && frame < video2End && (
+              <div key="video-2-container" style={{ position: 'absolute', width: '100%', height: '100%' }}>
+                {availableVideos[1] 
+                  ? renderVideoComponent(availableVideos[1], 'video2')
+                  : renderVideoComponent(availableVideos[0], 'video1-loop')
+                }
+              </div>
+            )}
+          </>
+        )}
+
+        {currentMedia && currentMedia.type === 'image' && (
+          <Img
+            key={`image-${currentMedia.phase}`}
+            src={currentMedia.url}
+            style={{
+              position: 'absolute',
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `scale(${mediaStyle.scale}) translateX(${mediaStyle.translateX}px) translateY(${mediaStyle.translateY}px)`,
+              filter: mediaStyle.filter,
+            }}
+          />
+        )}
+        
+        {!currentMedia && (
+          <div
+            style={{
+              position: 'absolute',
+              width: '100%',
+              height: '100%',
+              backgroundColor: '#000000',
+            }}
+          />
+        )}
+      </AbsoluteFill>
+
+      {/* BREAKING NEWS BAR - RTL Layout */}
+      <AbsoluteFill>
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: 100,
+            background: 'linear-gradient(90deg, #dc2626 0%, #b91c1c 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 6px 20px rgba(0,0,0,0.5)',
+            direction: 'rtl',
+          }}
+        >
+          {/* White circle icon - moved to right for RTL */}
+          <div
+            style={{
+              position: 'absolute',
+              right: 30, // Changed from left to right
+              width: 60,
+              height: 60,
+              background: 'white',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <div
+              style={{
+                width: 35,
+                height: 35,
+                background: '#df0000',
+                borderRadius: '50%',
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              fontFamily: 'Cairo, Arial, sans-serif',
+              fontSize: 64,
+              fontWeight: 800,
+              color: 'white',
+              textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+              letterSpacing: '2px',
+            }}
+          >
+           خبر عاجل
+          </div>
+
+          {/* Yellow animated line */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              right: 0, // Changed from left to right for RTL
+              width: `${(frame % 90) / 90 * 100}%`,
+              height: '4px',
+              background: 'linear-gradient(-90deg, #ffff00 0%, #ffffff 100%)', // Reversed gradient
+            }}
+          />
+        </div>
+      </AbsoluteFill>
+
+      {/* DATE DISPLAY - RTL positioned on left */}
+      {frame >= introEnd && frame < slide3End && (
+        <AbsoluteFill>
+          <div
+            style={{
+              position: 'absolute',
+              top: 120,
+              left: 30, // Changed from right to left for RTL
+              background: '#dF0000',
+              color: 'white',
+              padding: '25px 35px',
+              textAlign: 'center',
+              border: '3px solid rgba(255,255,255,0.3)',
+              boxShadow: '0 8px 25px rgba(0,0,0,0.6)',
+              direction: 'rtl',
+            }}
+          >
+            <div
+              style={{
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 62,
+                fontWeight: 700,
+                color: 'white',
+                lineHeight: 1,
+                marginBottom: '8px',
+                textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+              }}
+            >
+              {day}
+            </div>
+            <div
+              style={{
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 34,
+                fontWeight: 600,
+                color: 'rgba(255,255,255,0.9)',
+                lineHeight: 1,
+                marginBottom: '4px',
+              }}
+            >
+              {month}
+            </div>
+            <div
+              style={{
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 30,
+                fontWeight: 600,
+                color: 'rgba(255,255,255,0.8)',
+                lineHeight: 1,
+              }}
+            >
+              {year}
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* SCROLLING NEWS TICKER - RTL Direction */}
+      {frame >= introEnd && frame < slide3End && (
+        <AbsoluteFill>
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 80,
+              left: 0,
+              width: '100%',
+              height: 70,
+              background: 'linear-gradient(90deg, #dc2626 0%, #b91c1c 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              overflow: 'hidden',
+              boxShadow: '0 -4px 15px rgba(0,0,0,0.5)',
+              border: '2px solid rgba(255,255,255,0.1)',
+              direction: 'rtl',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                whiteSpace: 'nowrap',
+                transform: `translateX(${tickerOffset}px)`,
+                direction: 'rtl',
+              }}
+            >
+              {newsItems.map((item, index) => (
+                <div
+                  key={index}
+                  style={{
+                    fontFamily: 'Cairo, Arial, sans-serif',
+                    fontSize: 32,
+                    fontWeight: 700,
+                    color: 'white',
+                    marginLeft: '120px', // Changed from marginRight to marginLeft for RTL
+                    textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                    letterSpacing: '1px',
+                  }}
+                >
+                  ● {item}...
+                </div>
+              ))}
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* CHANNEL LOGO - RTL positioned on left */}
+      <AbsoluteFill>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 160,
+            left: 30, // Changed from right to left
+            transform: frame >= slide3End 
+              ? `translateX(${interpolate(
+                  frame, 
+                  [slide3End, slide3End + 30],
+                  [-50, 450], // Reversed animation direction
+                  { extrapolateRight: 'clamp' }
+                )}px) scale(${interpolate(
+                  frame,
+                  [slide3End, slide3End + 30],
+                  [1, 3],
+                  { extrapolateRight: 'clamp' }
+                )})`
+              : 'translateX(0px) scale(1)',
+            zIndex: 100,
+          }}
+        >
+          <Img
+            src={staticFile('logo/channel-logo.png')}
+            style={{
+              width: '150px',
+              height: '150px',
+              objectFit: 'contain',
+              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.8))',
+            }}
+            onError={() => console.log('Logo failed to load')}
+          />
+        </div>
+      </AbsoluteFill>
+
+      {/* INTRO - Arabic text */}
+      {frame < introEnd && (
+        <AbsoluteFill>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100%',
+              background: 'rgba(0,0,0,0.6)',
+            }}
+          >
+            <div
+              style={{
+                background: '#df0000',
+                padding: '50px 80px',
+                textAlign: 'center',
+                boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+                direction: 'rtl',
+              }}
+            >
+              <div
+                style={{
+                  fontFamily: 'Cairo, Arial, sans-serif',
+                  fontSize: 80,
+                  fontWeight: 800,
+                  color: 'white',
+                  letterSpacing: '2px',
+                  textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                }}
+              >
+             خبر عاجل
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* TITLE SECTION - RTL Layout */}
+      {frame >= introEnd && frame < titleEnd && (
+        <AbsoluteFill>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100%',
+              padding: '0 40px',
+            }}
+          >
+            <div style={{ textAlign: 'center', maxWidth: '90%', direction: 'rtl' }}>
+              {/* Date header */}
+              <div
+                style={{
+                  background: '#df0000',
+                  color: 'white',
+                  padding: '20px 40px',
+                  marginBottom: '30px',
+                  fontFamily: 'Cairo, Arial, sans-serif',
+                  fontSize: 48,
+                  fontWeight: 700,
+                  letterSpacing: '2px',
+                  textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                  display: 'inline-block',
+                  boxShadow: '0 8px 25px rgba(0,0,0,0.4)',
+                }}
+              >
+                {day} {month} {year}
+              </div>
+              
+              {/* Title text with Arabic line breaking */}
+              <div>
+                {(() => {
+                  const words = urgentTitle.split(' ');
+                  const lines: string[] = [];
+                  let currentLine = '';
+                  
+                  words.forEach(word => {
+                    // Adjust line length for Arabic text
+                    if (currentLine.length + word.length > 20) { // Shorter lines for Arabic
+                      if (currentLine) lines.push(currentLine.trim());
+                      currentLine = word + ' ';
+                    } else {
+                      currentLine += word + ' ';
+                    }
+                  });
+                  if (currentLine) lines.push(currentLine.trim());
+                  
+                  return lines.map((line, index) => (
+                    <div
+                      key={index}
+                      style={{
+                        background: '#df0000',
+                        color: 'white',
+                        padding: '25px 50px',
+                        margin: '15px 0',
+                        fontFamily: 'Cairo, Arial, sans-serif',
+                        fontSize: 72,
+                        fontWeight: 800,
+                        letterSpacing: '1px',
+                        textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                        display: 'block',
+                        boxShadow: '0 10px 30px rgba(0,0,0,0.4)',
+                        direction: 'rtl',
+                        textAlign: 'center',
+                      }}
+                    >
+                      {line}
+                    </div>
+                  ));
+                })()}
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* SLIDES - Arabic RTL */}
+      {frame >= titleEnd && frame < slide1End && (
+        <MassiveTextSlideArabic
+          slideText={slides[0]}
+          frame={frame}
+          startFrame={titleEnd}
+          endFrame={slide1End}
+          slideNumber={1}
+        />
+      )}
+
+      {frame >= slide1End && frame < slide2End && (
+        <MassiveTextSlideArabic
+          slideText={slides[1]}
+          frame={frame}
+          startFrame={slide1End}
+          endFrame={slide2End}
+          slideNumber={2}
+        />
+      )}
+
+      {frame >= slide2End && frame < slide3End && (
+        <MassiveTextSlideArabic
+          slideText={slides[2]}
+          frame={frame}
+          startFrame={slide2End}
+          endFrame={slide3End}
+          slideNumber={3}
+        />
+      )}
+
+      {/* OUTRO - Arabic text */}
+      {frame >= slide3End && (
+        <AbsoluteFill>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100%',
+              background: 'rgba(0,0,0,0.7)',
+            }}
+          >
+            <div style={{ textAlign: 'center', direction: 'rtl' }}>
+              <div
+                style={{
+                  background: '#df0000',
+                  color: 'white',
+                  padding: '40px 70px',
+                  marginBottom: '30px',
+                  fontFamily: 'Cairo, Arial, sans-serif',
+                  fontSize: 70,
+                  fontWeight: 800,
+                  letterSpacing: '1px',
+                  textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                  boxShadow: '0 15px 40px rgba(0,0,0,0.5)',
+                  lineHeight: 1.2,
+                }}
+              >
+                اشترك للمزيد من
+                <br />
+                التقارير العاجلة
+                <br />
+                من الماضي
+              </div>
+              <div
+                style={{
+                  background: 'rgba(0,0,0,0.8)',
+                  color: 'white',
+                  padding: '20px 40px',
+                  borderRadius: '8px',
+                  fontFamily: 'Cairo, Arial, sans-serif',
+                  fontSize: 40,
+                  fontWeight: 600,
+                  letterSpacing: '1px',
+                }}
+              >
+                @Breaking_History_News
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* BOTTOM BAR - RTL Layout */}
+      {frame >= introEnd && frame < slide3End && (
+        <AbsoluteFill>
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              width: '100%',
+              height: 80,
+              background: 'linear-gradient(90deg, rgba(220,38,38,0.9) 0%, rgba(0,0,0,0.9) 100%)', // Reversed gradient
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0 30px',
+              direction: 'rtl',
+            }}
+          >
+            <div
+              style={{
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 28,
+                fontWeight: 700,
+                color: 'white',
+                maxWidth: '75%',
+                textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                letterSpacing: '1px',
+                textAlign: 'right',
+              }}
+            >
+              عاجل: {urgentDescription.length > 50 
+                ? urgentDescription.substring(0, 50) + '...' 
+                : urgentDescription}
+            </div>
+            <div
+              style={{
+                background: '#dc2626',
+                color: 'white',
+                padding: '12px 24px',
+                borderRadius: '6px',
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 22,
+                fontWeight: 700,
+                textShadow: '1px 1px 2px rgba(0,0,0,0.8)',
+                letterSpacing: '1px',
+              }}
+            >
+              {category}
+            </div>
+          </div>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// Arabic Text slide component
+const MassiveTextSlideArabic: React.FC<{
+  slideText: string;
+  frame: number;
+  startFrame: number;
+  endFrame: number;
+  slideNumber: number;
+}> = ({ slideText, frame, startFrame, endFrame, slideNumber }) => {
+  
+  const fadeInDuration = 20;
+  const fadeOutDuration = 20;
+  
+  let opacity = 1;
+  if (frame < startFrame + fadeInDuration) {
+    opacity = interpolate(frame, [startFrame, startFrame + fadeInDuration], [0, 1], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  } else if (frame > endFrame - fadeOutDuration) {
+    opacity = interpolate(frame, [endFrame - fadeOutDuration, endFrame], [1, 0], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+  }
+
+  const words = slideText.split(' ');
+  const lines: string[] = [];
+  let currentLine = '';
+  
+  words.forEach(word => {
+    // Adjust line length for Arabic text (shorter lines)
+    if (currentLine.length + word.length > 24) {
+      if (currentLine) lines.push(currentLine.trim());
+      currentLine = word + ' ';
+    } else {
+      currentLine += word + ' ';
+    }
+  });
+  if (currentLine) lines.push(currentLine.trim());
+
+  return (
+    <AbsoluteFill>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          height: '100%',
+          padding: '0 40px',
+          opacity: opacity,
+        }}
+      >
+        <div style={{ textAlign: 'center', maxWidth: '90%', direction: 'rtl' }}>
+          {lines.map((line, index) => (
+            <div
+              key={index}
+              style={{
+                background: '#dF0000',
+                color: 'white',
+                padding: '30px 50px',
+                marginBottom: '25px',
+                fontFamily: 'Cairo, Arial, sans-serif',
+                fontSize: 70,
+                fontWeight: 800,
+                letterSpacing: '1px',
+                textShadow: '2px 2px 4px rgba(0,0,0,0.8)',
+                boxShadow: '0 12px 35px rgba(0,0,0,0.5)',
+                display: 'block',
+                direction: 'rtl',
+                textAlign: 'center',
+                lineHeight: 1.1,
+              }}
+            >
+              {line}
+            </div>
+          ))}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};

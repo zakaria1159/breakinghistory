@@ -1,21 +1,30 @@
-// components/dashboard/FullEventCard.tsx - Single Image System
-import React from 'react';
-import { Check, Video, Trash2, RefreshCw, Download, RotateCcw, Copy, Image, FileText, Play } from 'lucide-react';
-import { FullEvent } from '@/components/types/dashboard';
+// components/dashboard/FullEventCard.tsx - With Edit Functionality
+import React, { useState } from 'react';
+import { Check, Video, Trash2, RefreshCw, Download, RotateCcw, Copy, Image, FileText, Play, Edit3, Save, X } from 'lucide-react';
+import { FullEvent, EventImage } from '@/components/types/dashboard';
+import { ImageManager } from './ImageManager';
+import { VideoUploadManager } from './VideoUploadManager';
 
 interface FullEventCardProps {
     event: FullEvent;
     regeneratingImageId: string;
     renderingVideo: string;
     renderedVideos: { [key: string]: string };
-    generatingVideosId: string; // This line is already correct
+    generatingVideosId: string;
     onToggleEventCompletion: (eventId: string) => void;
     onRegenerateImage: (event: FullEvent) => void;
     onRenderVideo: (event: FullEvent) => void;
     onDeleteGeneratedEvent: (eventId: string) => void;
     onCopyToClipboard: (text: string, label: string) => void;
     onDownloadImage: (imageUrl: string, eventTitle: string) => void;
-    onGenerateVideos: (event: FullEvent) => void; // This line is already correct
+    onGenerateVideos: (event: FullEvent) => void;
+    onUpdateEvent: (eventId: string, updates: Partial<FullEvent>) => void;
+    
+    // Fixed image management props to match dashboard function signatures
+    onUploadImage: (eventId: string, file: File) => Promise<void>;
+    onDeleteEventImage: (eventId: string, imageId: string) => void;
+    onSetMainImage: (eventId: string, imageId: string) => void;
+    onRegenerateEventImage: (eventId: string, imageId: string) => Promise<void>;
 }
 
 export const FullEventCard: React.FC<FullEventCardProps> = ({
@@ -23,27 +32,82 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
     regeneratingImageId,
     renderingVideo,
     renderedVideos,
-    generatingVideosId, // ADD THIS LINE - it was missing from the destructuring
+    generatingVideosId,
     onToggleEventCompletion,
     onRegenerateImage,
     onRenderVideo,
     onDeleteGeneratedEvent,
     onCopyToClipboard,
     onDownloadImage,
-    onGenerateVideos 
+    onGenerateVideos,
+    onUpdateEvent,
+    onUploadImage,
+    onDeleteEventImage,
+    onSetMainImage,
+    onRegenerateEventImage
 }) => {
-    // Debug logging
-    console.log('🔍 FullEventCard DEBUG:', {
-        eventId: event.id,
-        hasSlides: !!event.slides,
-        slidesLength: event.slides?.length,
-        hasVideoPrompts: !!event.videoPrompts,
-        videoPromptsLength: event.videoPrompts?.length,
-        hasImageUrl: !!event.imageUrl,
-        imageUrl: event.imageUrl?.substring(0, 50) + '...',
-        eventKeys: Object.keys(event),
-        generatingVideosId // Add this for debugging
-    });
+    // Edit mode states
+    const [isEditMode, setIsEditMode] = useState(false);
+    const [editedTitle, setEditedTitle] = useState(event.urgentTitle);
+    const [editedDescription, setEditedDescription] = useState(event.urgentDescription);
+    const [editedSlides, setEditedSlides] = useState([...event.slides]);
+    const [editedCategory, setEditedCategory] = useState(event.category);
+    const [editedYear, setEditedYear] = useState(event.year);
+
+    // Handle saving edits
+    const handleSaveEdits = () => {
+        const updates: Partial<FullEvent> = {
+            urgentTitle: editedTitle,
+            urgentDescription: editedDescription,
+            slides: [...editedSlides],
+            category: editedCategory,
+            year: editedYear
+        };
+        
+        onUpdateEvent(event.id, updates);
+        setIsEditMode(false);
+    };
+
+    // Handle canceling edits
+    const handleCancelEdits = () => {
+        setEditedTitle(event.urgentTitle);
+        setEditedDescription(event.urgentDescription);
+        setEditedSlides([...event.slides]);
+        setEditedCategory(event.category);
+        setEditedYear(event.year);
+        setIsEditMode(false);
+    };
+
+    // Helper function to get images for the event (backward compatibility)
+    const getEventImages = (): EventImage[] => {
+        // Use new images array if it exists
+        if (event.images && event.images.length > 0) {
+            return event.images;
+        }
+        
+        // Fallback to legacy imageUrl for backward compatibility
+        if (event.imageUrl) {
+            return [{
+                id: 'legacy-main',
+                url: event.imageUrl,
+                isMain: true,
+                prompt: event.imagePrompt,
+                uploadedAt: event.generatedAt || new Date().toISOString(),
+                fileName: 'Generated Image'
+            }];
+        }
+        
+        return [];
+    };
+
+    const eventImages = getEventImages();
+    const mainImage = eventImages.find(img => img.isMain);
+
+    const handleSlideChange = (index: number, value: string) => {
+        const updatedSlides = [...editedSlides];
+        updatedSlides[index] = value;
+        setEditedSlides(updatedSlides);
+    };
 
     return (
         <div className="bg-white border rounded-lg shadow-sm hover:shadow-md transition-shadow">
@@ -51,47 +115,160 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
             <div className="p-6 border-b">
                 <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
+                        {/* Editable Category and Year Section */}
                         <div className="flex items-center gap-2 mb-3">
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${event.category === 'War' ? 'bg-red-100 text-red-800' :
-                                    event.category === 'Politics' ? 'bg-blue-100 text-blue-800' :
-                                        event.category === 'Science' ? 'bg-green-100 text-green-800' :
-                                            event.category === 'Culture' ? 'bg-purple-100 text-purple-800' :
-                                                event.category === 'Crime' ? 'bg-orange-100 text-orange-800' :
-                                                    'bg-gray-100 text-gray-800'
-                                }`}>
-                                {event.category}
-                            </span>
-                            <span className="text-sm text-gray-500">{event.year}</span>
+                            {isEditMode ? (
+                                <>
+                                    {/* Editable Category Dropdown */}
+                                    <select
+                                        value={editedCategory}
+                                        onChange={(e) => setEditedCategory(e.target.value as any)}
+                                        className="px-2 py-1 rounded-full text-xs font-medium border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    >
+                                        <option value="War">War</option>
+                                        <option value="Politics">Politics</option>
+                                        <option value="Science">Science</option>
+                                        <option value="Culture">Culture</option>
+                                        <option value="Crime">Crime</option>
+                                        <option value="Other">Other</option>
+                                        <option value="Disaster">Disaster</option>
+                                        <option value="Sport">Sport</option>
+                                        <option value="حروب">حروب</option>
+                                        <option value="كوارث">كوارث</option>
+                                        <option value="Space">Space</option>
+                                    </select>
+                                    
+                                    {/* Editable Year Input */}
+                                    <input
+                                        type="number"
+                                        value={editedYear}
+                                        onChange={(e) => setEditedYear(parseInt(e.target.value) || event.year)}
+                                        className="text-sm text-gray-500 border border-gray-300 rounded px-2 py-1 w-20 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        placeholder="Year"
+                                        min="-5000"
+                                        max="2100"
+                                    />
+                                </>
+                            ) : (
+                                <>
+                                    {/* Display Mode - Category and Year */}
+                                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${event.category === 'War' ? 'bg-red-100 text-red-800' :
+                                            event.category === 'Politics' ? 'bg-blue-100 text-blue-800' :
+                                                event.category === 'Science' ? 'bg-green-100 text-green-800' :
+                                                    event.category === 'Culture' ? 'bg-purple-100 text-purple-800' :
+                                                        event.category === 'Crime' ? 'bg-orange-100 text-orange-800' :
+                                                            'bg-gray-100 text-gray-800'
+                                        }`}>
+                                        {event.category}
+                                    </span>
+                                    <span className="text-sm text-gray-500">{event.year}</span>
+                                </>
+                            )}
+                            
+                            {/* Show fetch category if available */}
+                            {event.fetchCategory && event.fetchCategory !== 'all' && (
+                                <span className="bg-indigo-100 text-indigo-800 px-2 py-1 rounded-full text-xs">
+                                    {event.fetchCategory === 'funny' ? '😄' :
+                                     event.fetchCategory === 'creepy' ? '👻' :
+                                     event.fetchCategory === 'political' ? '🏛️' :
+                                     event.fetchCategory === 'war' ? '⚔️' :
+                                     event.fetchCategory === 'science' ? '🔬' :
+                                     event.fetchCategory === 'culture' ? '🎭' :
+                                     event.fetchCategory === 'crime' ? '🔍' :
+                                     event.fetchCategory === 'disaster' ? '🌪️' : ''
+                                    } {event.fetchCategory}
+                                </span>
+                            )}
+                            
+                            {/* Generated status */}
+                            {event.generated && (
+                                <span className="bg-green-100 text-green-800 px-2 py-1 rounded-full text-xs">
+                                    Generated
+                                </span>
+                            )}
                         </div>
 
+                        {/* Editable Title Section */}
                         <div className="flex items-center gap-2 mb-2">
-                            <h3 className="font-bold text-lg text-gray-800">
-                                {event.urgentTitle}
-                            </h3>
-                            <button
-                                onClick={() => onCopyToClipboard(event.urgentTitle, 'Title')}
-                                className="p-1 text-gray-400 hover:text-gray-600"
-                                title="Copy title"
-                            >
-                                <Copy className="w-4 h-4" />
-                            </button>
+                            {isEditMode ? (
+                                <input
+                                    type="text"
+                                    value={editedTitle}
+                                    onChange={(e) => setEditedTitle(e.target.value)}
+                                    className="flex-1 text-lg font-bold text-gray-800 border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    placeholder="Edit title..."
+                                />
+                            ) : (
+                                <>
+                                    <h3 className="font-bold text-lg text-gray-800">
+                                        {event.urgentTitle}
+                                    </h3>
+                                    <button
+                                        onClick={() => onCopyToClipboard(event.urgentTitle, 'Title')}
+                                        className="p-1 text-gray-400 hover:text-gray-600"
+                                        title="Copy title"
+                                    >
+                                        <Copy className="w-4 h-4" />
+                                    </button>
+                                </>
+                            )}
                         </div>
 
+                        {/* Editable Description Section */}
                         <div className="flex items-start gap-2">
-                            <p className="text-sm text-gray-600 flex-1">
-                                {event.urgentDescription}
-                            </p>
-                            <button
-                                onClick={() => onCopyToClipboard(event.urgentDescription, 'Description')}
-                                className="p-1 text-gray-400 hover:text-gray-600"
-                                title="Copy description"
-                            >
-                                <Copy className="w-4 h-4" />
-                            </button>
+                            {isEditMode ? (
+                                <textarea
+                                    value={editedDescription}
+                                    onChange={(e) => setEditedDescription(e.target.value)}
+                                    className="flex-1 text-sm text-gray-600 border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[80px]"
+                                    placeholder="Edit description..."
+                                />
+                            ) : (
+                                <>
+                                    <p className="text-sm text-gray-600 flex-1">
+                                        {event.urgentDescription}
+                                    </p>
+                                    <button
+                                        onClick={() => onCopyToClipboard(event.urgentDescription, 'Description')}
+                                        className="p-1 text-gray-400 hover:text-gray-600"
+                                        title="Copy description"
+                                    >
+                                        <Copy className="w-4 h-4" />
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </div>
 
                     <div className="flex items-center gap-2 ml-4">
+                        {/* Edit Mode Controls */}
+                        {isEditMode ? (
+                            <>
+                                <button
+                                    onClick={handleSaveEdits}
+                                    className="p-2 rounded-full bg-green-100 text-green-600 hover:bg-green-200"
+                                    title="Save changes"
+                                >
+                                    <Save className="w-5 h-5" />
+                                </button>
+                                <button
+                                    onClick={handleCancelEdits}
+                                    className="p-2 rounded-full bg-red-100 text-red-600 hover:bg-red-200"
+                                    title="Cancel editing"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </>
+                        ) : (
+                            <button
+                                onClick={() => setIsEditMode(true)}
+                                className="p-2 rounded-full bg-blue-100 text-blue-600 hover:bg-blue-200"
+                                title="Edit content"
+                            >
+                                <Edit3 className="w-5 h-5" />
+                            </button>
+                        )}
+
                         <button
                             onClick={() => onToggleEventCompletion(event.id)}
                             className={`p-2 rounded-full ${event.completedShort
@@ -130,7 +307,24 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
             {/* Content sections */}
             <div className="p-6 space-y-6">
 
-                {/* Single Image Display */}
+                {/* Image Management Section - SIMPLIFIED */}
+                <ImageManager
+                    images={eventImages}
+                    onUploadImage={(file) => onUploadImage(event.id, file)}
+                    onDeleteImage={(imageId) => onDeleteEventImage(event.id, imageId)}
+                    onSetMainImage={(imageId) => onSetMainImage(event.id, imageId)}
+                    onRegenerateImage={(imageId) => onRegenerateEventImage(event.id, imageId)}
+                    onDownloadImage={onDownloadImage}
+                    regeneratingImageId={regeneratingImageId}
+                    eventTitle={event.urgentTitle}
+                />
+                {/* Video Upload Manager */}
+                <VideoUploadManager 
+                    event={event}
+                    onUpdateEvent={onUpdateEvent}
+                />
+
+                {/* Legacy Single Image Display - Remove this section and replace with above */}
                 {event.imageUrl && (
                     <div>
                         <div className="flex items-center justify-between mb-3">
@@ -227,7 +421,7 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
                     </div>
                 )}
 
-                {/* Slides Content */}
+                {/* Editable Slides Content */}
                 {event.slides && event.slides.length > 0 ? (
                     <div>
                         <div className="flex items-center justify-between mb-3">
@@ -235,28 +429,41 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
                                 <FileText className="w-4 h-4 text-gray-500" />
                                 <span className="text-sm font-medium text-gray-700">Slides Content</span>
                             </div>
-                            <button
-                                onClick={() => onCopyToClipboard(event.slides.join('\n\n'), 'Slides')}
-                                className="flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-xs"
-                            >
-                                <Copy className="w-3 h-3" />
-                                Copy All
-                            </button>
+                            {!isEditMode && (
+                                <button
+                                    onClick={() => onCopyToClipboard(event.slides.join('\n\n'), 'Slides')}
+                                    className="flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-xs"
+                                >
+                                    <Copy className="w-3 h-3" />
+                                    Copy All
+                                </button>
+                            )}
                         </div>
                         <div className="space-y-3">
-                            {event.slides.map((slide, index) => (
+                            {(isEditMode ? editedSlides : event.slides).map((slide, index) => (
                                 <div key={index} className="bg-gray-50 p-3 rounded-md">
                                     <div className="flex items-center justify-between mb-2">
                                         <div className="text-xs text-gray-500">Slide {index + 1}</div>
-                                        <button
-                                            onClick={() => onCopyToClipboard(slide, `Slide ${index + 1}`)}
-                                            className="p-1 text-gray-400 hover:text-gray-600"
-                                            title={`Copy slide ${index + 1}`}
-                                        >
-                                            <Copy className="w-3 h-3" />
-                                        </button>
+                                        {!isEditMode && (
+                                            <button
+                                                onClick={() => onCopyToClipboard(slide, `Slide ${index + 1}`)}
+                                                className="p-1 text-gray-400 hover:text-gray-600"
+                                                title={`Copy slide ${index + 1}`}
+                                            >
+                                                <Copy className="w-3 h-3" />
+                                            </button>
+                                        )}
                                     </div>
-                                    <div className="text-sm text-gray-800">{slide}</div>
+                                    {isEditMode ? (
+                                        <textarea
+                                            value={slide}
+                                            onChange={(e) => handleSlideChange(index, e.target.value)}
+                                            className="w-full text-sm text-gray-800 border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[60px]"
+                                            placeholder={`Edit slide ${index + 1}...`}
+                                        />
+                                    ) : (
+                                        <div className="text-sm text-gray-800">{slide}</div>
+                                    )}
                                 </div>
                             ))}
                         </div>
@@ -337,6 +544,7 @@ export const FullEventCard: React.FC<FullEventCardProps> = ({
                 <div className="text-xs text-gray-500 pt-2 border-t">
                     Generated on {new Date(event.generatedAt).toLocaleString()}
                     {event.imageUrl && <span className="ml-2">• 1 image generated</span>}
+                    {isEditMode && <span className="ml-2 text-blue-600">• Editing mode</span>}
                 </div>
             </div>
         </div>

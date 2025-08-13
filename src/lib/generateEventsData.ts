@@ -8,13 +8,60 @@ const replicate = new Replicate({
 });
 
 
-function generateImagePrompt(event: { urgentTitle: string }): string {
+function generateImagePrompt(event: { urgentTitle: string; year?: number }): string {
   const title = event.urgentTitle.replace(/^(Breaking:|Urgent:)/i, '').trim();
 
-  return `Photojournalism style, wide-angle press photo of: ${title}. 
-Realistic, in-the-moment, no fantasy, no artistic rendering. No close-up faces. 
-Crowds and people allowed only in wide or medium-wide view. Environment-focused. 
-Must feel like a news photo captured live by a field reporter. respect the era of the event`;
+  // Infer time period
+  let eraDescription = "";
+  const year = event.year;
+
+  if (year) {
+    if (year < 500) {
+      eraDescription = "ancient world, pre-medieval architecture and clothing";
+    } else if (year < 1500) {
+      eraDescription = "medieval period, stone buildings, traditional armor or robes";
+    } else if (year < 1800) {
+      eraDescription = "early modern period, colonial buildings, historical dress";
+    } else if (year < 1900) {
+      eraDescription = "19th century, industrial era, period-accurate clothing";
+    } else if (year < 1950) {
+      eraDescription = "early 20th century, WW-era architecture, vintage clothing";
+    } else if (year < 1990) {
+      eraDescription = "late 20th century, Cold War aesthetics, retro details";
+    } else {
+      eraDescription = "modern era, current-day clothing, vehicles, and settings";
+    }
+  }
+
+  return `Photojournalism style, wide-angle press photo of: ${title}. ${eraDescription}.
+Realistic, in-the-moment, no fantasy, no artistic rendering. 
+No close-up faces. Crowds and people allowed only in wide or medium-wide view. 
+Environment-focused. Must feel like a news photo captured live by a field reporter.
+Desaturated colors, natural light, high detail.`;
+}
+
+function enhanceVideoPromptWithEra(basePrompt: string, year?: number): string {
+  if (!year) return basePrompt;
+
+  let eraEnhancement = "";
+  
+  if (year < 500) {
+    eraEnhancement = "Ancient world setting with pre-medieval architecture, stone structures, togas and robes, primitive tools, torches for lighting, dusty terrain, classical columns";
+  } else if (year < 1500) {
+    eraEnhancement = "Medieval period with stone castles, wooden buildings, cobblestone streets, people in tunics and cloaks, armor, banners, torchlight, market squares";
+  } else if (year < 1800) {
+    eraEnhancement = "Early modern period with colonial architecture, wooden ships, period dress with wigs and long coats, horse-drawn carriages, candlelit interiors";
+  } else if (year < 1900) {
+    eraEnhancement = "19th century industrial era with steam, factory buildings, period clothing with top hats and long dresses, gas lighting, brick buildings";
+  } else if (year < 1950) {
+    eraEnhancement = "Early 20th century with vintage automobiles, period architecture, clothing from the era, black and white photography aesthetic, wartime imagery";
+  } else if (year < 1990) {
+    eraEnhancement = "Late 20th century with retro vehicles, Cold War era buildings, period-accurate clothing and hairstyles, analog technology visible";
+  } else {
+    eraEnhancement = "Modern era with contemporary clothing, current vehicles, modern architecture, digital displays, current-day urban environments";
+  }
+
+  return `${basePrompt}. ${eraEnhancement}. Historically accurate for ${year}, photorealistic period details, authentic atmosphere and setting.`;
 }
 
 
@@ -22,27 +69,26 @@ Must feel like a news photo captured live by a field reporter. respect the era o
 
 
 
-
-
-async function generateVideos(videoPrompts: string[]): Promise<string[]> {
- const videoUrls = await Promise.all(
-   videoPrompts.map(async (prompt) => {
-     console.log(`🎬 Generating video with prompt: ${prompt}`);
-     const output = await replicate.run(
-       "bytedance/seedance-1-pro",
-       {
-         input: {
-           prompt: prompt,
-           duration: 10,
-           aspect_ratio: "9:16", 
-           resolution: "480p"
-         }
-       }
-     );
-     return output as unknown as string;
-   })
- );
- return videoUrls;
+async function generateVideos(videoPrompts: string[], year?: number): Promise<string[]> {
+  const videoUrls = await Promise.all(
+    videoPrompts.map(async (prompt) => {
+      const enhancedPrompt = enhanceVideoPromptWithEra(prompt, year);
+      console.log(`🎬 Generating video with enhanced prompt: ${enhancedPrompt}`);
+      const output = await replicate.run(
+        "bytedance/seedance-1-pro",
+        {
+          input: {
+            prompt: enhancedPrompt,
+            duration: 10,
+            aspect_ratio: "9:16", 
+            resolution: "480p"
+          }
+        }
+      );
+      return output as unknown as string;
+    })
+  );
+  return videoUrls;
 }
 
 export async function generateEventContent(month: string, day: string) {
@@ -233,25 +279,30 @@ Generate 6 events for ${month}-${day} following this EXACT format:
 }
 
 export async function generateSingleEventContent(basicEvent: any) {
-  const prompt = `Transform this historical event into a BREAKING NEWS report as if it’s happening right now.
+  const prompt = `Transform this historical event into a BREAKING NEWS report as if it's happening right now.
 
-Event: ${basicEvent.title}
-Year: ${basicEvent.year}
-
-You are a news reporter covering this live. Use present-tense, factual, and urgent language — the tone should match real-time coverage from CNN, BBC, or Reuters.
-
----
-
-SLIDE FORMAT (3 short lines, each building interest):
-- Slide 1: State what's happening clearly and directly — no backstory, no setup.
-- Slide 2: Add why it matters — unusual detail, power shift, rising tension.
-- Slide 3: End with a factual or political consequence — hint at bigger impact.
-
-Rules:
-- MAX 12 words per slide.
-- Use only real-world language — no poetic or cinematic phrasing.
-- Avoid fiction, fantasy, weather, emotions, or invented conflict.
-- Every slide should sound like a real news ticker or headline.
+  Event: ${basicEvent.title}
+  Year: ${basicEvent.year}
+  
+  You are a news reporter covering this LIVE. Use real-time, factual, urgent language — like a breaking alert on BBC or Reuters.
+  
+  ---
+  
+  FORMAT: 3 SHORT SLIDES (each under 12 words)
+  - Slide 1: What just happened? Be specific. Use place, action, names, outcome.
+  - Slide 2: Why does it matter? Mention immediate consequence or public reaction.
+  - Slide 3: Show lasting impact: shift in control, founding of state, major fallout.
+  
+  RULES:
+  - DO NOT use vague phrases like “power shifts,” “dynamics change,” or “tensions rise.”
+  - DO NOT use fiction, emotion, weather, or fantasy.
+  - Use real-world language only — specific names, actions, and outcomes.
+  - Every slide must say something new and concrete.
+  
+  Examples:
+  - WRONG: “Power shifts in the region.”
+  - RIGHT: “Byzantine Empire retakes Constantinople; Latin Emperor flees the palace.
+  
 
 ---
 
@@ -259,10 +310,10 @@ VIDEO PROMPT RULES:
 - Show environments, structures, and people from wide or medium-wide angles only.
 - Never show close-up faces. People must appear in crowds or distant formations.
 - Focus on places, motion, scale, atmosphere — like actual press or drone footage.
-- Use overhead, street-level, or long lens camera views — NOT “artistic” or “fantasy.”
+- Use overhead, street-level, or long lens camera views — NOT "artistic" or "fantasy."
 - Be descriptive: include building styles, terrain, objects, guards, banners, smoke, etc.
 - Each visual must sound like it came from a press team, not an artist.
-- NEVER use words like “painting”, “art”, “cinematic”, “render”, “beautiful”, “dramatic”.
+- NEVER use words like "painting", "art", "cinematic", "render", "beautiful", "dramatic".
 
 ---
 
@@ -280,11 +331,11 @@ Return exactly this JSON format:
   "urgentDescription": "URGENT: [What is happening now — max 15 words]",
   "slides": [
     "[Slide 1 — Realistic short news headline — max 12 words]",
-    "[Slide 2 — Why this matters or what’s changing — max 12 words]",
+    "[Slide 2 — Why this matters or what's changing — max 12 words]",
     "[Slide 3 — Consequence, fallout, or next step — max 12 words]"
   ],
   "videoPrompts": [
-    "[Video Prompt 1 — Wide view of the location as event begins — 30+ words, no close-ups]",
+    "[Video Prompt 1 — Wide view of the location as event begins, era is  — 30+ words, no close-ups]",
     "[Video Prompt 2 — Wide/medium-wide aftermath or consequence footage — 30+ words, realistic only]"
   ]
 }
@@ -334,6 +385,11 @@ Return exactly this JSON format:
  const safeOutput = output as any;
  const imageUrl = safeOutput[0].url().toString();
 
+ // FIXED: Generate unique image ID properly
+ const generateImageId = () => {
+   return `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+ };
+
  // Generate videos
  console.log('🎬 Generating videos...');
  //const videoUrls = await generateVideos(data.videoPrompts);
@@ -343,6 +399,16 @@ Return exactly this JSON format:
    ...data,
    imageUrl,
    imagePrompt,
+   // FIXED: Add new images array for new system
+   images: [{
+     id: generateImageId(),
+     url: imageUrl,
+     isMain: true,
+     prompt: imagePrompt,
+     uploadedAt: new Date().toISOString(),
+     fileName: 'Generated Image'
+   }]
  //  videoUrls
  };
 }
+
